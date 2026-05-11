@@ -1,0 +1,1 @@
+First ayah text:\n'\ufeffبِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ'\nLength: 39\nBismillah: 'بسم الله الرحمن الرحيم'\nIs Bismillah in first ayah? False\n
