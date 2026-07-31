@@ -61,6 +61,8 @@ from services.audio_reference_service import compute_pronunciation_score
 from routers.islamic_guide import router as islamic_guide_router
 from routers.quiz import router as quiz_router
 from routers.notifications import router as notifications_router
+from routers.tajweed import router as tajweed_router
+from routers.spiritual_companion import router as companion_router
 
 from passlib.hash import pbkdf2_sha256
 
@@ -181,6 +183,8 @@ app.include_router(quiz_router, prefix="/quiz", tags=["Quiz"])
 app.include_router(notifications_router, prefix="/api/v1/notifications", tags=["Notifications"])
 # Legacy support for older frontend
 app.include_router(notifications_router, prefix="/notifications", tags=["Notifications"])
+app.include_router(tajweed_router)
+app.include_router(companion_router)
 
 
 # â”€â”€ Startup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -912,7 +916,7 @@ async def get_kanzuliman_surah(surah_number: int, db: Session = Depends(get_db))
 
     # Fetch from AlQuran.cloud API
     async with httpx.AsyncClient() as client:
-        response = await client.get(f"{ALQURAN_API_BASE}/surah/{surah_number}/ur.kanzuliman")
+        response = await client.get(f"{ALQURAN_API_BASE}/surah/{surah_number}/editions/quran-uthmani,ur.kanzuliman")
         if response.status_code != 200:
             raise HTTPException(status_code=502, detail="Failed to fetch from AlQuran.cloud")
 
@@ -920,14 +924,19 @@ async def get_kanzuliman_surah(surah_number: int, db: Session = Depends(get_db))
         if data.get("code") != 200:
             raise HTTPException(status_code=404, detail="Surah not found in translation")
 
-        api_ayahs = data.get("data", {}).get("ayahs", [])
+        editions = data.get("data", [])
+        if len(editions) != 2:
+            raise HTTPException(status_code=502, detail="Invalid data format from AlQuran.cloud")
+
+        arabic_ayahs = editions[0].get("ayahs", [])
+        urdu_ayahs = editions[1].get("ayahs", [])
 
     # Cache and prepare response
     ayahs = []
-    for ayah in api_ayahs:
-        arabic = ayah.get("text", "")
-        urdu = ayah.get("translation", "")
-        ayah_num = ayah.get("numberInSurah", 0)
+    for i in range(len(arabic_ayahs)):
+        arabic = arabic_ayahs[i].get("text", "")
+        urdu = urdu_ayahs[i].get("text", "") if i < len(urdu_ayahs) else ""
+        ayah_num = arabic_ayahs[i].get("numberInSurah", 0)
 
         # Cache to database
         cache_entry = KanzulImanCache(
@@ -970,18 +979,23 @@ async def get_kanzuliman_ayah(surah_number: int, ayah_number: int, db: Session =
 
     # Fetch from API
     async with httpx.AsyncClient() as client:
-        response = await client.get(f"{ALQURAN_API_BASE}/surah/{surah_number}/ur.kanzuliman")
+        response = await client.get(f"{ALQURAN_API_BASE}/surah/{surah_number}/editions/quran-uthmani,ur.kanzuliman")
         if response.status_code != 200:
             raise HTTPException(status_code=502, detail="Failed to fetch from AlQuran.cloud")
 
         data = response.json()
-        api_ayahs = data.get("data", {}).get("ayahs", [])
+        editions = data.get("data", [])
+        if len(editions) != 2:
+            raise HTTPException(status_code=502, detail="Invalid data format from AlQuran.cloud")
+
+        arabic_ayahs = editions[0].get("ayahs", [])
+        urdu_ayahs = editions[1].get("ayahs", [])
 
     # Find the specific ayah
-    for ayah in api_ayahs:
-        if ayah.get("numberInSurah") == ayah_number:
-            arabic = ayah.get("text", "")
-            urdu = ayah.get("translation", "")
+    for i in range(len(arabic_ayahs)):
+        if arabic_ayahs[i].get("numberInSurah") == ayah_number:
+            arabic = arabic_ayahs[i].get("text", "")
+            urdu = urdu_ayahs[i].get("text", "") if i < len(urdu_ayahs) else ""
 
             # Cache it
             cache_entry = KanzulImanCache(
